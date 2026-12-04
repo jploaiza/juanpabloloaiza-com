@@ -5,10 +5,11 @@ import Link from "next/link";
 import Image from "next/image";
 import { Lock, ArrowRight } from "lucide-react";
 import { motion } from "framer-motion";
-import { changePassword, createClient } from "@/lib/supabase/client";
+import { createClient } from "@/lib/supabase/client";
 import AcademyButton from "@/components/academy/AcademyButton";
 import AcademyInput from "@/components/academy/AcademyInput";
 import ScrollworkCorners from "@/components/academy/ScrollworkCorners";
+import { changeTemporaryPassword } from "./actions";
 
 /**
  * Cambio obligatorio de la contraseña temporal.
@@ -44,27 +45,28 @@ export default function ChangePasswordPage() {
     setError("");
 
     try {
-      const supabase = createClient();
-      const { data: { user } } = await supabase.auth.getUser();
-      if (!user) { window.location.href = "/academy/login"; return; }
-
-      if (!(await changePassword(currentPassword, password))) {
-        throw new Error("No se pudo cambiar la contraseña");
-      }
-
-      const { error: profileError } = await supabase
-        .from("profiles")
-        .update({ must_change_password: false })
-        .eq("id", user.id);
-      if (profileError) {
-        setError("La contraseña cambió, pero no se pudo actualizar tu perfil. Contacta a soporte.");
-        setLoading(false);
+      const result = await changeTemporaryPassword(currentPassword, password);
+      if (result === "signed-out") {
+        window.location.href = "/academy/login";
         return;
       }
-
-      window.location.href = "/academy/dashboard";
+      if (result === "ok") {
+        window.location.replace("/academy/dashboard");
+        return;
+      }
+      if (result === "profile-error") {
+        setCurrentPassword(password);
+        setPassword("");
+        setConfirm("");
+        setError("Guardamos tu contraseña nueva, pero no pudimos completar el acceso. Es la contraseña actual para el próximo intento.");
+      } else if (result === "same-password") {
+        setError("Elige una contraseña distinta de la actual.");
+      } else {
+        setError("No pudimos cambiar tu contraseña. Verifica la contraseña actual e intenta de nuevo.");
+      }
     } catch {
       setError("No pudimos actualizar la contraseña. Intenta de nuevo.");
+    } finally {
       setLoading(false);
     }
   };
@@ -111,7 +113,7 @@ export default function ChangePasswordPage() {
           </p>
 
           {error && (
-            <div className="bg-red-900/20 border border-red-800/40 text-red-400 font-crimson text-sm px-4 py-3 mb-5">
+            <div role="alert" className="bg-red-900/20 border border-red-800/40 text-red-400 font-crimson text-sm px-4 py-3 mb-5">
               {error}
             </div>
           )}

@@ -113,7 +113,7 @@ export default function LoginPage() {
             </Link>
           </p>
           <p className="text-center text-xs text-gray-400 mt-2">
-            versión 1.7.0 — Migración Neon
+            versión 1.7.1 — Migración Neon
           </p>
         </div>
       </motion.div>

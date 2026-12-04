@@ -4,6 +4,7 @@ import { useState, useEffect } from "react";
 import { useRouter } from "next/navigation";
 import AcademyHeader from "@/components/academy/AcademyHeader";
 import AcademyCard from "@/components/academy/AcademyCard";
+import AcademyInput from "@/components/academy/AcademyInput";
 import ScrollworkCorners from "@/components/academy/ScrollworkCorners";
 import { changePassword, createClient } from "@/lib/supabase/client";
 import { Loader2, Check, User, Mail, Phone, Lock } from "lucide-react";
@@ -171,43 +172,32 @@ export default function ProfileClient() {
               <Lock className="w-3.5 h-3.5 text-[#C5A059]" /> Cambiar contraseña
             </h2>
             <form onSubmit={handleChangePassword} className="space-y-4">
-              <label className="block font-crimson text-sm text-gray-300">
-                Contraseña actual
-                <input
-                  type="password"
-                  value={currentPassword}
-                  onChange={(e) => setCurrentPassword(e.target.value)}
-                  autoComplete="current-password"
-                  className="mt-1 block w-full border border-[#C5A059]/20 bg-[#0a1628] px-3 py-2 text-white"
-                  required
-                />
-              </label>
-              <div>
-                <label className="font-cinzel text-[9px] uppercase tracking-widest text-gray-500 mb-1.5 block">
-                  Nueva contraseña
-                </label>
-                <input
-                  type="password"
-                  value={newPassword}
-                  onChange={(e) => setNewPassword(e.target.value)}
-                  className="w-full bg-[#0a1628] border border-white/10 focus:border-[#C5A059]/40 px-4 py-2.5 font-crimson text-sm text-gray-200 outline-none transition"
-                  placeholder="Mínimo 8 caracteres"
-                  autoComplete="new-password"
-                />
-              </div>
-              <div>
-                <label className="font-cinzel text-[9px] uppercase tracking-widest text-gray-500 mb-1.5 block">
-                  Confirmar contraseña
-                </label>
-                <input
-                  type="password"
-                  value={confirmPassword}
-                  onChange={(e) => setConfirmPassword(e.target.value)}
-                  className="w-full bg-[#0a1628] border border-white/10 focus:border-[#C5A059]/40 px-4 py-2.5 font-crimson text-sm text-gray-200 outline-none transition"
-                  placeholder="Repite la nueva contraseña"
-                  autoComplete="new-password"
-                />
-              </div>
+              <AcademyInput
+                label="Contraseña actual"
+                type="password"
+                value={currentPassword}
+                onChange={(e) => setCurrentPassword(e.target.value)}
+                autoComplete="current-password"
+                required
+              />
+              <AcademyInput
+                label="Nueva contraseña"
+                type="password"
+                value={newPassword}
+                onChange={(e) => setNewPassword(e.target.value)}
+                placeholder="Mínimo 8 caracteres"
+                autoComplete="new-password"
+                required
+              />
+              <AcademyInput
+                label="Confirmar contraseña"
+                type="password"
+                value={confirmPassword}
+                onChange={(e) => setConfirmPassword(e.target.value)}
+                placeholder="Repite la nueva contraseña"
+                autoComplete="new-password"
+                required
+              />
 
               {passwordError && (
                 <p className="font-crimson text-sm text-red-400">{passwordError}</p>
