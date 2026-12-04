@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
-import { Source_Serif_4, DM_Sans, Libre_Baskerville } from "next/font/google";
+import { Source_Serif_4, Libre_Baskerville } from "next/font/google";
+import localFont from "next/font/local";
 import "./globals.css";
 import WhatsAppButton from "@/components/WhatsAppButton";
 import PageTracker from "@/components/PageTracker";
@@ -12,11 +13,12 @@ const sourceSerif4 = Source_Serif_4({
   style: ["normal", "italic"],
 });
 
-const dmSans = DM_Sans({
+const dmSans = localFont({
   variable: "--font-dm-sans",
-  subsets: ["latin"],
-  weight: ["400", "500"],
-  style: ["normal"],
+  src: [
+    { path: "./fonts/dm-sans/dm-sans-latin-400-normal.woff2", weight: "400", style: "normal" },
+    { path: "./fonts/dm-sans/dm-sans-latin-500-normal.woff2", weight: "500", style: "normal" },
+  ],
 });
 
 const libreBaskervilleCinzel = Libre_Baskerville({
