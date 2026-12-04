@@ -2,6 +2,8 @@
 // lib/google-calendar.ts — Integración con Google Calendar API v3
 // ================================================================
 
+import { SITE_URL } from "@/lib/site";
+
 export interface GCalTokenData {
   access_token: string;
   refresh_token: string | null;
@@ -45,17 +47,46 @@ export function buildGoogleAuthUrl(redirectUri: string, state: string): string {
   return `https://accounts.google.com/o/oauth2/v2/auth?${params}`;
 }
 
-export function getRedirectUri(reqUrl: string): string {
-  const base = process.env.NEXT_PUBLIC_APP_URL
-    ?? new URL(reqUrl).origin;
-  return `${base}/api/calendar/callback`;
+export function getCalendarOrigin(req: Request): string {
+  const site = new URL(SITE_URL);
+  const host = req.headers.get("host")?.toLowerCase();
+  const requestUrl = new URL(req.url);
+  const permittedHosts = [
+    site,
+    URL.parse(process.env.NEXT_PUBLIC_APP_URL ?? ""),
+    URL.parse(`https://${site.hostname.replace(/^www\./, "")}`),
+    URL.parse(`https://www.${site.hostname.replace(/^www\./, "")}`),
+  ];
+  const publicOrigin = permittedHosts.find((candidate) => candidate?.host === host);
+  if (publicOrigin) return publicOrigin.origin;
+  if (!process.env.VERCEL && host && /^(?:localhost|127\.0\.0\.1)(?::\d+)?$/.test(host)) {
+    return new URL(`${requestUrl.protocol}//${host}`).origin;
+  }
+  return site.origin;
+}
+
+export function getRedirectUri(req: Request): string {
+  // Google must return to the host that issued the session and state cookies.
+  return new URL("/api/calendar/callback", getCalendarOrigin(req)).href;
+}
+
+export const CALENDAR_SETTINGS_PATH = "/academy/admin/crm?tab=settings";
+
+export function getCalendarReturnTo(value: unknown): string {
+  if (typeof value !== "string" || !value.startsWith("/")) return CALENDAR_SETTINGS_PATH;
+  const base = "https://academy.invalid";
+  const url = URL.parse(value, base);
+  if (url?.origin !== base || !/^\/academy\/admin(?:\/|$)/.test(url.pathname)) {
+    return CALENDAR_SETTINGS_PATH;
+  }
+  return `${url.pathname}${url.search}`;
 }
 
 // ── Token Exchange & Refresh ─────────────────────────────────────
 
 export async function exchangeCodeForTokens(code: string, redirectUri: string): Promise<{
   access_token: string;
-  refresh_token: string;
+  refresh_token?: string;
   expires_in: number;
 }> {
   const res = await fetch("https://oauth2.googleapis.com/token", {

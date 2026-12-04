@@ -44,7 +44,17 @@ function renderTemplatePreview(tpl: string, patient: Patient): string {
     .replace(/\{dias\}/g, String(dias));
 }
 
-export default function SettingsPanel() {
+const CALENDAR_CONNECT_ERRORS = new Map([
+  ["google_denied", "Cancelaste la autorización en Google. Puedes volver a conectar el calendario."],
+  ["session_expired", "Tu sesión venció durante la autorización. Vuelve a conectar Google Calendar."],
+  ["session_changed", "La sesión cambió durante la autorización. Vuelve a conectar Google Calendar."],
+  ["state_mismatch", "No pudimos verificar esta autorización. Inicia la conexión nuevamente desde aquí."],
+  ["consent_required", "Google no concedió acceso sin conexión. Vuelve a conectar y acepta los permisos."],
+  ["exchange_failed", "Google no completó la conexión. Intenta conectar nuevamente."],
+  ["save_failed", "Google autorizó la conexión, pero no pudimos guardarla. Intenta conectar nuevamente."],
+]);
+
+export default function SettingsPanel({ calendarError }: { calendarError?: string }) {
   const [connected, setConnected] = useState<boolean | null>(null);
   const [statusLoading, setStatusLoading] = useState(true);
   const [calendars, setCalendars] = useState<CalendarOption[]>([]);
@@ -243,9 +253,8 @@ export default function SettingsPanel() {
     setSelectedId("");
   }
 
-  const authUrl = `/api/calendar/auth?returnTo=${encodeURIComponent(
-    typeof window !== "undefined" ? window.location.pathname : "/academy/admin/crm"
-  )}`;
+  const authUrl = "/api/calendar/auth";
+  const connectError = calendarError && CALENDAR_CONNECT_ERRORS.get(calendarError);
 
   return (
     <div className="max-w-2xl space-y-6">
@@ -270,6 +279,7 @@ export default function SettingsPanel() {
         </div>
 
         <div className="px-5 py-5 space-y-5">
+          {connectError && <p role="alert" className="font-crimson text-sm text-red-300">{connectError}</p>}
           {/* Not connected */}
           {connected === false && (
             <div className="space-y-4">

@@ -7,7 +7,11 @@ import type { Patient } from "@/lib/patients";
 export const metadata: Metadata = { title: "CRM Pacientes — JPL" };
 export const dynamic = "force-dynamic";
 
-export default async function CrmPage() {
+export default async function CrmPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ tab?: string | string[]; gcal_error?: string | string[] }>;
+}) {
   const supabase = await createClient();
   const { data: { user } } = await supabase.auth.getUser();
   if (!user) redirect("/academy/login");
@@ -17,13 +21,14 @@ export default async function CrmPage() {
 
   const adminSb = await createAdminClient();
 
-  const [{ data: patients }, { data: logs }] = await Promise.all([
+  const [{ data: patients }, { data: logs }, params] = await Promise.all([
     adminSb.from("patients").select("*").order("created_at", { ascending: false }),
     adminSb
       .from("patient_logs")
       .select("patient_id, created_at")
       .eq("type", "session_registered")
       .order("created_at", { ascending: false }),
+    searchParams,
   ]);
 
   // Build map: patient_id → last session date
@@ -38,6 +43,8 @@ export default async function CrmPage() {
     <CrmDashboard
       initialPatients={(patients ?? []) as Patient[]}
       lastSessions={lastSessions}
+      openSettings={params.tab === "settings"}
+      calendarError={typeof params.gcal_error === "string" ? params.gcal_error : undefined}
     />
   );
 }

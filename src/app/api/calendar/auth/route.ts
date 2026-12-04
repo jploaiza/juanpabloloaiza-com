@@ -8,7 +8,7 @@
 
 import { NextRequest, NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
-import { buildGoogleAuthUrl, getRedirectUri } from "@/lib/google-calendar";
+import { buildGoogleAuthUrl, getCalendarReturnTo, getRedirectUri } from "@/lib/google-calendar";
 import { randomBytes } from "crypto";
 
 export async function GET(req: NextRequest) {
@@ -28,11 +28,10 @@ export async function GET(req: NextRequest) {
 
   // CSRF state: encode csrf token + return URL
   const csrf = randomBytes(16).toString("hex");
-  const rawReturnTo = req.nextUrl.searchParams.get("returnTo") ?? "";
-  const returnTo = /^\/[^/]/.test(rawReturnTo) ? rawReturnTo : "/admin/pacientes";
-  const state = Buffer.from(JSON.stringify({ csrf, returnTo })).toString("base64url");
+  const returnTo = getCalendarReturnTo(req.nextUrl.searchParams.get("returnTo"));
+  const state = Buffer.from(JSON.stringify({ csrf, returnTo, userId: user.id })).toString("base64url");
 
-  const redirectUri = getRedirectUri(req.url);
+  const redirectUri = getRedirectUri(req);
   const authUrl = buildGoogleAuthUrl(redirectUri, state);
 
   const res = NextResponse.redirect(authUrl);

@@ -46,13 +46,15 @@ const TABS: { key: Tab; label: string; icon: React.ReactNode }[] = [
 interface Props {
   initialPatients: Patient[];
   lastSessions: Record<string, string | null>;
+  openSettings: boolean;
+  calendarError?: string;
 }
 
-export default function CrmDashboard({ initialPatients, lastSessions }: Props) {
+export default function CrmDashboard({ initialPatients, lastSessions, openSettings, calendarError }: Props) {
   const [patients, setPatients] = useState(initialPatients);
   const [lastSessionsMap, setLastSessionsMap] = useState(lastSessions);
   const [calendarMap, setCalendarMap] = useState<Record<string, PatientCalendarStatus>>({});
-  const [activeTab, setActiveTab] = useState<Tab>("active");
+  const [activeTab, setActiveTab] = useState<Tab>(openSettings ? "settings" : "active");
   const [search, setSearch] = useState("");
   const [quickFilter, setQuickFilter] = useState<QuickFilter>("all");
   const [sortKey, setSortKey] = useState<SortKey>("reciente");
@@ -347,7 +349,7 @@ export default function CrmDashboard({ initialPatients, lastSessions }: Props) {
           transition={{ duration: 0.2 }}
         >
           {activeTab === "settings" ? (
-            <SettingsPanel />
+            <SettingsPanel calendarError={calendarError} />
           ) : activeTab === "analytics" ? (
             <CrmAnalyticsPanel />
           ) : activeTab === "reminders" ? (
