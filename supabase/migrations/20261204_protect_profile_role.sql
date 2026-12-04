@@ -22,3 +22,25 @@ create trigger protect_profile_role
   before update on public.profiles
   for each row
   execute function public.protect_profile_role();
+
+-- A Data API client must not bypass the admin checks in the application's routes.
+alter table public.booking_alert_templates enable row level security;
+drop policy if exists data_api_admin_templates on public.booking_alert_templates;
+create policy data_api_admin_templates on public.booking_alert_templates
+  for all to authenticated using (public.is_admin()) with check (public.is_admin());
+
+alter table public.calendar_blackouts enable row level security;
+drop policy if exists data_api_admin_blackouts on public.calendar_blackouts;
+create policy data_api_admin_blackouts on public.calendar_blackouts
+  for all to authenticated using (public.is_admin()) with check (public.is_admin());
+
+alter table public.event_types enable row level security;
+drop policy if exists data_api_admin_event_types on public.event_types;
+create policy data_api_admin_event_types on public.event_types
+  for all to authenticated using (public.is_admin()) with check (public.is_admin());
+drop policy if exists data_api_read_active_event_types on public.event_types;
+create policy data_api_read_active_event_types on public.event_types
+  for select to anonymous, authenticated using (is_active);
+
+-- Use the caller's RLS policies on enrollments and lesson progress.
+alter view public.course_progress_summary set (security_invoker = true);
