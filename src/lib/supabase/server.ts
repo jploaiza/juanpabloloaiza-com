@@ -1,36 +1,39 @@
-import { createServerClient } from "@supabase/ssr";
-import { createClient as createSupabaseClient } from "@supabase/supabase-js";
+import { createClient as createNeonSupabaseClient } from "@neon/neon-js/supabase";
 import { cookies } from "next/headers";
+import { NEON_AUTH_URL, NEON_DATA_API_URL } from "@/lib/neon/config";
+import { createServiceClient } from "@/lib/neon/pg";
 
+/**
+ * Cliente de datos para RSC y route handlers.
+ *
+ * Reenvía la cookie de sesión a Neon Auth, de modo que `auth.getUser()` y las
+ * consultas con RLS funcionan igual que antes. Sin sesión cae al rol anónimo.
+ */
 export async function createClient() {
   const cookieStore = await cookies();
+  const cookie = cookieStore
+    .getAll()
+    .map((c) => `${c.name}=${c.value}`)
+    .join("; ");
 
-  return createServerClient(
-    process.env.NEXT_PUBLIC_SUPABASE_URL!,
-    process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!,
-    {
-      cookies: {
-        getAll() {
-          return cookieStore.getAll();
-        },
-        setAll(cookiesToSet) {
-          try {
-            cookiesToSet.forEach(({ name, value, options }) =>
-              cookieStore.set(name, value, options)
-            );
-          } catch {
-            // Server component — cookies can't be set from here
-          }
-        },
+  return createNeonSupabaseClient({
+    auth: {
+      url: NEON_AUTH_URL,
+      allowAnonymous: true,
+      fetchOptions: {
+        headers: cookie ? { Cookie: cookie } : {},
       },
-    }
-  );
+    },
+    dataApi: { url: NEON_DATA_API_URL },
+  });
 }
 
+/**
+ * Cliente con privilegios de administrador.
+ *
+ * Ya no usa `service_role`: se autentica con el usuario de servicio y su JWT.
+ * No expone `.auth` (no se usa en el proyecto).
+ */
 export function createAdminClient() {
-  return createSupabaseClient(
-    process.env.NEXT_PUBLIC_SUPABASE_URL!,
-    process.env.SUPABASE_SERVICE_ROLE_KEY!,
-    { auth: { autoRefreshToken: false, persistSession: false } }
-  );
+  return createServiceClient();
 }
