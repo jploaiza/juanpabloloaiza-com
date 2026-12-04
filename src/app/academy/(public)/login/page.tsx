@@ -1,9 +1,8 @@
 "use client";
 
-import { Suspense, useState } from "react";
+import { useState } from "react";
 import Link from "next/link";
 import Image from "next/image";
-import { useSearchParams } from "next/navigation";
 import { Mail, Lock, ArrowRight } from "lucide-react";
 import { motion } from "framer-motion";
 import { createClient } from "@/lib/supabase/client";
@@ -12,20 +11,6 @@ import AcademyInput from "@/components/academy/AcademyInput";
 import ScrollworkCorners from "@/components/academy/ScrollworkCorners";
 
 export default function LoginPage() {
-  return (
-    <Suspense>
-      <LoginForm />
-    </Suspense>
-  );
-}
-
-function LoginForm() {
-  const params = useSearchParams();
-  const rawRedirect = params.get("redirect") ?? "/academy/dashboard";
-  const redirectTo = /^\/(?!\/)[a-zA-Z0-9/_\-?=&#%.@!+]*$/.test(rawRedirect)
-    ? rawRedirect
-    : "/academy/dashboard";
-
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [loading, setLoading] = useState(false);
@@ -45,6 +30,10 @@ function LoginForm() {
         return;
       }
       // Recarga completa para que el servidor lea la cookie de sesión nueva.
+      const requestedPath = new URLSearchParams(window.location.search).get("redirect");
+      const redirectTo = requestedPath && /^\/(?!\/)[a-zA-Z0-9/_\-?=&#%.@!+]*$/.test(requestedPath)
+        ? requestedPath
+        : "/academy/dashboard";
       window.location.href = redirectTo;
     } catch {
       setError("No pudimos iniciar sesión. Intenta de nuevo.");
