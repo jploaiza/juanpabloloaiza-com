@@ -1,27 +1,43 @@
-export async function sendWhatsApp({
-  to,
-  body,
-}: {
-  to: string;
-  body: string;
-}): Promise<{ ok: boolean; error?: string }> {
-  const apiKey = process.env.TEXTMEBOT_API_KEY;
-  if (!apiKey) return { ok: false, error: "TEXTMEBOT_API_KEY not set" };
+import { internationalPhone, whatsappRecipient } from "@/lib/phone";
 
-  const phone = to.replace(/[^\d+]/g, "");
-  if (!phone) return { ok: false, error: "Invalid phone number" };
+type SendResult = { ok: true; error?: never } | { ok: false; error: string; invalidDestination?: boolean };
+
+async function sendToRecipient(recipient: string, body: string, apiKey: string, signal: AbortSignal): Promise<SendResult> {
+  const url = new URL("https://api.textmebot.com/send.php");
+  url.search = new URLSearchParams({ recipient, apikey: apiKey, text: body, json: "yes" }).toString();
 
   try {
-    const url = `https://api.textmebot.com/send.php?recipient=${encodeURIComponent(phone)}&apikey=${apiKey}&text=${encodeURIComponent(body)}&json=yes`;
-    const res = await fetch(url, { signal: AbortSignal.timeout(15000) });
-    const text = await res.text();
-    if (!res.ok) throw new Error(`HTTP ${res.status}: ${text}`);
-    const lower = text.toLowerCase();
-    if (lower.includes("error") || lower.includes("invalid") || lower.includes("failed")) {
-      throw new Error(text);
+    const response = await fetch(url, { signal, cache: "no-store" });
+    if (!response.ok) return { ok: false, error: `TextMeBot HTTP ${response.status}` };
+
+    const result = await response.json().catch(() => null);
+    if (result?.status === "success") return { ok: true };
+
+    const comment = typeof result?.comment === "string" ? result.comment.trim() : "";
+    if (/^invalid destination whatsapp number\b/i.test(comment)) {
+      return { ok: false, error: "TextMeBot no reconoce el número en WhatsApp", invalidDestination: true };
     }
-    return { ok: true };
-  } catch (err) {
-    return { ok: false, error: err instanceof Error ? err.message : String(err) };
+    if (/invalid apikey/i.test(comment)) return { ok: false, error: "TextMeBot rechazó la clave" };
+    if (/disconnected/i.test(comment)) return { ok: false, error: "WhatsApp está desconectado de TextMeBot" };
+    return { ok: false, error: "TextMeBot no confirmó el envío" };
+  } catch {
+    return { ok: false, error: signal.aborted ? "TextMeBot no respondió a tiempo" : "No se pudo contactar a TextMeBot" };
   }
+}
+
+export async function sendWhatsApp({ to, body }: { to: string; body: string }): Promise<SendResult> {
+  const apiKey = process.env.TEXTMEBOT_API_KEY;
+  if (!apiKey) return { ok: false, error: "TEXTMEBOT_API_KEY no configurada" };
+
+  const phone = internationalPhone(to);
+  if (!phone) return { ok: false, error: "Teléfono inválido; incluye el código de país" };
+
+  const recipient = whatsappRecipient(phone);
+  const signal = AbortSignal.timeout(15000);
+  const result = await sendToRecipient(recipient, body, apiKey, signal);
+  // Try Mexico's ordinary international form only after a definite destination rejection.
+  if (!result.ok && result.invalidDestination && recipient !== phone) {
+    return sendToRecipient(phone, body, apiKey, signal);
+  }
+  return result;
 }

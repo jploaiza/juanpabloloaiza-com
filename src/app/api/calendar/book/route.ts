@@ -30,6 +30,7 @@ import { BOOKING_TZ, getCalendarConfig, getEventTypes } from "@/lib/booking-conf
 import { renderTemplate, renderTemplateHtml } from "@/lib/templates";
 import { buildBookingTimeVars } from "@/lib/booking-time";
 import { isValidTz } from "@/lib/tz";
+import { internationalPhone } from "@/lib/phone";
 
 function slotsOverlap(start: Date, end: Date, busy: BusySlot[]): boolean {
   return busy.some((b) => {
@@ -95,7 +96,8 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: "JSON inválido" }, { status: 400 });
   }
 
-  const { name, email, phone, date, time, type, notes, reschedule_code, answers = {} } = body;
+  const { name, email, date, time, type, notes, reschedule_code, answers = {} } = body;
+  const phone = typeof body.phone === "string" ? internationalPhone(body.phone) : undefined;
   const userTz: string | null = isValidTz(body.user_tz) ? body.user_tz : null;
 
   // Validate answers: must be a plain object, no nested objects, capped to prevent payload abuse
@@ -120,7 +122,7 @@ export async function POST(req: NextRequest) {
 
   if (!name?.trim() || name.trim().length < 2) return NextResponse.json({ error: "Nombre requerido" }, { status: 400 });
   if (!email?.trim() || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return NextResponse.json({ error: "Email inválido" }, { status: 400 });
-  if (!phone?.trim() || phone.replace(/\D/g, "").length < 8) return NextResponse.json({ error: "Teléfono inválido" }, { status: 400 });
+  if (!phone) return NextResponse.json({ error: "Teléfono inválido. Incluye el código de país y de área." }, { status: 400 });
   if (!date || !/^\d{4}-\d{2}-\d{2}$/.test(date)) return NextResponse.json({ error: "Fecha inválida" }, { status: 400 });
   if (!time || !/^\d{2}:\d{2}$/.test(time)) return NextResponse.json({ error: "Hora inválida" }, { status: 400 });
   if (!type) return NextResponse.json({ error: "Tipo inválido" }, { status: 400 });
@@ -173,7 +175,7 @@ export async function POST(req: NextRequest) {
     name: safeName,
     first_name: firstName,
     email: email.trim().toLowerCase(),
-    phone: phone.trim(),
+    phone,
     type_label: label,
     duration: String(durationMin),
     date,
@@ -197,7 +199,7 @@ export async function POST(req: NextRequest) {
       time_slot: time,
       patient_name: safeName,
       patient_email: email.trim().toLowerCase(),
-      patient_phone: phone.trim(),
+      patient_phone: phone,
       notes: safeNotes,
       status: "pending",
       answers,
@@ -234,8 +236,8 @@ export async function POST(req: NextRequest) {
 
     // Send pending WhatsApp to patient
     const pendingWaTpl = pendingTpls?.find((t) => t.channel === "whatsapp");
-    if (pendingWaTpl && phone.trim()) {
-      sendWhatsAppAfter({ to: phone.trim(), body: renderTemplate(pendingWaTpl.body as string, templateVars), context: "booking_pending" });
+    if (pendingWaTpl) {
+      sendWhatsAppAfter({ to: phone, body: renderTemplate(pendingWaTpl.body as string, templateVars), context: "booking_pending" });
     }
 
     // Load requires_approval template and notify therapist
@@ -349,7 +351,7 @@ export async function POST(req: NextRequest) {
   const description = [
     `Paciente: ${safeName}`,
     `Email: ${email.trim().toLowerCase()}`,
-    `Teléfono: ${phone.trim()}`,
+    `Teléfono: ${phone}`,
     userTz && templateVars.time_patient !== time
       ? `Zona del paciente: ${templateVars.timezone} — hora local ${templateVars.time_patient}`
       : "",
@@ -405,7 +407,7 @@ export async function POST(req: NextRequest) {
     time_slot: time,
     patient_name: safeName,
     patient_email: email.trim().toLowerCase(),
-    patient_phone: phone.trim(),
+    patient_phone: phone,
     notes: safeNotes,
     status: "confirmed",
     google_event_id: googleEventId,
@@ -467,8 +469,8 @@ export async function POST(req: NextRequest) {
 
   // Send WhatsApp confirmation (non-blocking)
   const waTpl = templates?.find((t) => t.channel === "whatsapp");
-  if (waTpl && phone.trim()) {
-    sendWhatsAppAfter({ to: phone.trim(), body: renderTemplate(waTpl.body as string, templateVars), context: "booking_confirmation" });
+  if (waTpl) {
+    sendWhatsAppAfter({ to: phone, body: renderTemplate(waTpl.body as string, templateVars), context: "booking_confirmation" });
   }
 
   return NextResponse.json({

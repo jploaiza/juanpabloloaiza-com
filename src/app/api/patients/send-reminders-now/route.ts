@@ -14,6 +14,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { createClient, createAdminClient } from "@/lib/supabase/server";
 import { Resend } from "resend";
+import { sendWhatsApp } from "@/lib/whatsapp";
 import { dbErr } from "@/lib/db-error";
 import {
   type Patient, sessionsLeft,
@@ -51,7 +52,7 @@ export async function POST(req: NextRequest) {
   if (profile?.role !== "admin") return NextResponse.json({ error: "Forbidden" }, { status: 403 });
 
   const adminSb = await createAdminClient();
-  const resend = new Resend(process.env.RESEND_API_KEY!);
+  const resend = process.env.RESEND_API_KEY ? new Resend(process.env.RESEND_API_KEY) : null;
 
   const body = await req.json().catch(() => ({}));
   const {
@@ -96,7 +97,8 @@ export async function POST(req: NextRequest) {
     const errors: string[] = [];
 
     // Email
-    if (channels.includes("email") && process.env.RESEND_API_KEY) {
+    if (channels.includes("email") && !resend) errors.push("Email: RESEND_API_KEY no configurada");
+    if (channels.includes("email") && resend) {
       try {
         const renderedSubject = renderTemplate(email_subject, patient);
         const renderedBody = renderTemplate(email_body, patient);
@@ -115,27 +117,9 @@ export async function POST(req: NextRequest) {
 
     // WhatsApp via TextMeBot
     if (channels.includes("whatsapp")) {
-      if (!process.env.TEXTMEBOT_API_KEY) {
-        errors.push("WhatsApp: TEXTMEBOT_API_KEY no configurada");
-      } else if (!patient.phone) {
-        errors.push("WhatsApp: paciente sin teléfono");
-      } else {
-        try {
-          const phone = patient.phone.replace(/[^\d+]/g, "");
-          const url = `https://api.textmebot.com/send.php?recipient=${encodeURIComponent(phone)}&apikey=${process.env.TEXTMEBOT_API_KEY}&text=${encodeURIComponent(waText)}&json=yes`;
-          const res = await fetch(url, { signal: AbortSignal.timeout(15000) });
-          const body = await res.text();
-          if (!res.ok) throw new Error(`TextMeBot HTTP ${res.status}: ${body}`);
-          // TextMeBot puede responder 200 con error en body
-          const lower = body.toLowerCase();
-          if (lower.includes("error") || lower.includes("invalid") || lower.includes("failed")) {
-            throw new Error(`TextMeBot: ${body}`);
-          }
-          whatsappOk = true;
-        } catch (err) {
-          errors.push(`WhatsApp: ${err instanceof Error ? err.message : String(err)}`);
-        }
-      }
+      const outcome = await sendWhatsApp({ to: patient.phone ?? "", body: waText });
+      whatsappOk = outcome.ok;
+      if (!outcome.ok) errors.push(`WhatsApp: ${outcome.error}`);
     }
 
     // Log
@@ -157,7 +141,7 @@ export async function POST(req: NextRequest) {
     });
   }
 
-  return NextResponse.json({ sent: results.length, results });
+  return NextResponse.json({ sent: results.filter((result) => result.email || result.whatsapp).length, results });
 }
 
 function reminderEmailHtml({ name, sl, expiryDate, bodyText }: {

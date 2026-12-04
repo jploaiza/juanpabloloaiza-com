@@ -219,7 +219,8 @@ export default function BookingWidget({ type, rescheduleCode, prefillEmail, pref
     if (!selectedDate || !selectedTime) return;
     setSubmitting(true);
     setFormError(null);
-    const fullPhone = `${countryCode}${phone.trim()}`;
+    const enteredPhone = phone.trim();
+    const fullPhone = /^(?:\+|00)/.test(enteredPhone) ? enteredPhone : `${countryCode}${enteredPhone}`;
     try {
       const res = await fetch("/api/calendar/book", {
         method: "POST",
