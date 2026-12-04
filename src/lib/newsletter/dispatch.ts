@@ -1,4 +1,16 @@
-import type { SupabaseClient } from "@supabase/supabase-js";
+// Cliente de datos compatible (Data API de Neon / PostgREST).
+// Se mantiene el nombre `SupabaseClient` para no tocar el resto del archivo.
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+type SupabaseClient = { from: (table: string) => any };
+
+type Subscriber = {
+  id: string;
+  email: string;
+  name: string;
+  apellido: string;
+  unsubscribe_token: string;
+  source?: string | null;
+};
 import type { Resend } from "resend";
 import { renderCampaignHtml, personalize } from "@/lib/newsletter/renderer";
 import { BRANDS, belongsToBrandAudience, brandFromSenderEmail } from "@/lib/newsletter/brands";
@@ -66,7 +78,7 @@ export async function dispatchScheduledCampaigns(
       if (brand.listTag) query = query.contains("tags", [brand.listTag]);
 
       const { data: allSubscribers } = await query;
-      const subscribers = (allSubscribers ?? []).filter((s) => belongsToBrandAudience(s, brand));
+      const subscribers = (((allSubscribers ?? []) as Subscriber[])).filter((s) => belongsToBrandAudience(s, brand));
       if (!subscribers.length) {
         await supabase.from("newsletter_campaigns").update({ status: "sent", sent_at: new Date().toISOString() }).eq("id", campaign.id);
         continue;

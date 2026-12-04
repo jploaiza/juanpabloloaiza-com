@@ -1,4 +1,5 @@
-import { createBrowserClient } from "@supabase/ssr";
+import { unstable_cache } from "next/cache";
+import { createAnonClient } from "@/lib/neon/pg";
 import { SITE_URL } from "@/lib/site";
 
 export type SupabasePost = {
@@ -15,6 +16,23 @@ export type SupabasePost = {
   published_at: string | null;
   created_at: string;
 };
+
+/**
+ * Tag de cache compartido. El admin lo invalida con revalidateTag() al crear,
+ * editar o borrar un post, así los cambios se ven al instante sin esperar la hora.
+ */
+export const BLOG_CACHE_TAG = "blog-posts";
+
+/**
+ * El listado del blog pesa ~650 kB (97 artículos con su contenido completo).
+ * Antes se descargaba en cada visita a /blog, en cada regeneración de cada página
+ * de tema y en cada artículo rastreado: ~440 descargas diarias ≈ 300 MB/día de
+ * egress de Supabase. Con este cache se descarga una vez por hora.
+ */
+const BLOG_REVALIDATE_SECONDS = 3600;
+
+const POST_COLUMNS =
+  "id, slug, title, excerpt, content, featured_image_url, tags, status, seo_title, seo_description, published_at, created_at";
 
 function wordCount(text: string): number {
   return text.trim().split(/\s+/).length;
@@ -49,44 +67,55 @@ export function toDisplayPost(p: SupabasePost) {
 }
 
 function anonClient() {
-  return createBrowserClient(
-    process.env.NEXT_PUBLIC_SUPABASE_URL!,
-    process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!
-  );
+  return createAnonClient();
 }
 
-export async function getAllPublishedPosts() {
+async function fetchAllPublishedPosts() {
   const supabase = anonClient();
   const { data } = await supabase
     .from("blog_posts")
-    .select(
-      "id, slug, title, excerpt, content, featured_image_url, tags, status, seo_title, seo_description, published_at, created_at"
-    )
+    .select(POST_COLUMNS)
     .eq("status", "published")
     .order("published_at", { ascending: false });
 
-  return (data ?? []).map(toDisplayPost);
+  return (data ?? []).map((p) => toDisplayPost(p as SupabasePost));
 }
 
-export async function getPublishedPostBySlug(slug: string) {
+export const getAllPublishedPosts = unstable_cache(
+  fetchAllPublishedPosts,
+  ["blog:published-posts"],
+  { revalidate: BLOG_REVALIDATE_SECONDS, tags: [BLOG_CACHE_TAG] }
+);
+
+async function fetchPublishedPostBySlug(slug: string) {
   const supabase = anonClient();
   const { data } = await supabase
     .from("blog_posts")
-    .select(
-      "id, slug, title, excerpt, content, featured_image_url, tags, status, seo_title, seo_description, published_at, created_at"
-    )
+    .select(POST_COLUMNS)
     .eq("status", "published")
     .eq("slug", slug)
     .single();
 
-  return data ? toDisplayPost(data) : null;
+  return data ? toDisplayPost(data as SupabasePost) : null;
 }
 
-export async function getAllPublishedSlugs(): Promise<string[]> {
+export const getPublishedPostBySlug = unstable_cache(
+  fetchPublishedPostBySlug,
+  ["blog:post-by-slug"],
+  { revalidate: BLOG_REVALIDATE_SECONDS, tags: [BLOG_CACHE_TAG] }
+);
+
+async function fetchAllPublishedSlugs(): Promise<string[]> {
   const supabase = anonClient();
   const { data } = await supabase
     .from("blog_posts")
     .select("slug")
     .eq("status", "published");
-  return (data ?? []).map((p) => p.slug);
+  return (data ?? []).map((p) => p.slug as string);
 }
+
+export const getAllPublishedSlugs = unstable_cache(
+  fetchAllPublishedSlugs,
+  ["blog:published-slugs"],
+  { revalidate: BLOG_REVALIDATE_SECONDS, tags: [BLOG_CACHE_TAG] }
+);
