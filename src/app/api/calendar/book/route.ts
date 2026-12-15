@@ -14,6 +14,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { after } from "next/server";
 import { sendWhatsAppAfter } from "@/lib/whatsapp-after";
+import { logBookingAlert } from "@/lib/booking-alert-log";
 import { Resend } from "resend";
 import { createAdminClient } from "@/lib/supabase/server";
 import {
@@ -63,9 +64,9 @@ type AdminClient = ReturnType<typeof createAdminClient>;
  * bookings never fail because of the timezone feature.
  */
 async function insertBooking(sb: AdminClient, row: Record<string, unknown>, userTz: string | null) {
-  const first = await sb.from("bookings").insert(userTz ? { ...row, user_tz: userTz } : row).select("booking_code").single();
+  const first = await sb.from("bookings").insert(userTz ? { ...row, user_tz: userTz } : row).select("id, booking_code").single();
   if (first.error && userTz && /user_tz/i.test(first.error.message ?? "")) {
-    const retry = await sb.from("bookings").insert(row).select("booking_code").single();
+    const retry = await sb.from("bookings").insert(row).select("id, booking_code").single();
     return retry.data;
   }
   return first.data;
@@ -437,6 +438,8 @@ export async function POST(req: NextRequest) {
 
   // Send email confirmation
   let emailSent = false;
+  let emailId: string | undefined;
+  let emailError: string | undefined;
   const emailTpl = templates?.find((t) => t.channel === "email");
   try {
     const resend = new Resend(process.env.RESEND_API_KEY);
@@ -448,27 +451,30 @@ export async function POST(req: NextRequest) {
       : `<p>Tu ${label} está confirmada para el ${templateVars.date_long} a las ${templateVars.time}. Código: ${bookingCode}</p>`;
     const result = await resend.emails.send({ from: config.from_email, to: email.trim().toLowerCase(), subject, html });
     emailSent = !result.error;
-    await adminSb.from("comms_log").insert({
-      type: "booking_confirmation",
-      subject,
-      status: result.error ? "error" : "sent",
-      sent_at: new Date().toISOString(),
-      body_preview: `gcal:${date}:${time}:${type}:${email}`,
-    });
+    emailId = result.data?.id;
+    emailError = result.error?.name;
   } catch {
-    await adminSb.from("comms_log").insert({
-      type: "booking_confirmation",
-      subject: `Confirmación de ${label}`,
-      status: "error",
-      sent_at: new Date().toISOString(),
-      body_preview: `gcal:${date}:${time}:${type}:${email}`,
+    emailError = "Resend no respondió";
+  }
+  if (bookingRow?.id) {
+    await logBookingAlert({
+      bookingId: bookingRow.id, ownerId: stored.user_id, alert: "booking_confirmation", channel: "email",
+      status: emailSent ? "accepted" : "failed", providerId: emailId, reason: emailError,
     });
   }
 
   // Send WhatsApp confirmation (non-blocking)
   const waTpl = templates?.find((t) => t.channel === "whatsapp");
   if (waTpl && phone.trim()) {
-    sendWhatsAppAfter({ to: phone.trim(), body: renderTemplate(waTpl.body as string, templateVars), context: "booking_confirmation" });
+    sendWhatsAppAfter({
+      to: phone.trim(), body: renderTemplate(waTpl.body as string, templateVars), context: "booking_confirmation",
+      bookingId: bookingRow?.id, ownerId: stored.user_id,
+    });
+  } else if (bookingRow?.id) {
+    await logBookingAlert({
+      bookingId: bookingRow.id, alert: "booking_confirmation", channel: "whatsapp",
+      status: "skipped", reason: "Sin plantilla activa de WhatsApp",
+    });
   }
 
   return NextResponse.json({

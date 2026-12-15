@@ -2,8 +2,8 @@
  * GET|POST /api/cron/booking-reminders
  *
  * Gated by CRON_SECRET (header `x-cron-secret` or `Authorization: Bearer`).
- * Meant to run every 1-5 minutes from an external scheduler (cron-job.org): Vercel's Hobby
- * plan only allows daily crons, so it is not in vercel.json.
+ * The external scheduler can keep calling every minute. Only the hourly run
+ * from 08:00 through 22:00 Chile and a backup at :05 before closing query Supabase.
  *
  * Sends the reminder_24h / reminder_1h (and, if enabled, followup_24h / followup_72h)
  * alerts for confirmed bookings, by email (Resend) and WhatsApp (TextMeBot).
@@ -18,6 +18,7 @@ import { getCalendarConfig, getEventTypes, type EventType } from "@/lib/booking-
 import { renderTemplate, renderTemplateHtml } from "@/lib/templates";
 import { sendWhatsApp } from "@/lib/whatsapp";
 import { buildBookingTimeVars } from "@/lib/booking-time";
+import { logBookingAlert } from "@/lib/booking-alert-log";
 import { isCronAuthorized } from "@/lib/cron-auth";
 import { CHILE_TZ, formatTimeInTz, tzOffsetMinutes, ymdInTz, zonedTimeToUtc } from "@/lib/tz";
 
@@ -47,9 +48,14 @@ async function handler(req: NextRequest) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
 
+  const now = new Date();
+  const [hour, minute] = formatTimeInTz(now.getTime(), CHILE_TZ).split(":").map(Number);
+  if (hour < 8 || hour > 22 || (minute !== 0 && !(minute === 5 && hour < 22))) {
+    return NextResponse.json({ ok: true, skipped: "outside_schedule" });
+  }
+
   const sb = createAdminClient();
   const resend = process.env.RESEND_API_KEY ? new Resend(process.env.RESEND_API_KEY) : null;
-  const now = new Date();
 
   /**
    * Sends one alert (all channels with an active template) for one booking.
@@ -93,7 +99,7 @@ async function handler(req: NextRequest) {
       therapist_name: "Juan Pablo Loaiza",
     };
 
-    const outcomes: { channel: string; ok: boolean; error?: string }[] = [];
+    const outcomes: { channel: "email" | "whatsapp"; ok: boolean; error?: string; providerId?: string }[] = [];
 
     for (const tpl of templates) {
       if (tpl.channel === "email") {
@@ -107,9 +113,9 @@ async function handler(req: NextRequest) {
             : `${DEFAULT_SUBJECT[trigger]}: ${typeLabel}`;
           const html = renderTemplateHtml(tpl.body as string, vars);
           const res = await resend.emails.send({ from: config.from_email, to: email, subject, html });
-          outcomes.push(res.error ? { channel: "email", ok: false, error: res.error.message } : { channel: "email", ok: true });
-        } catch (err) {
-          outcomes.push({ channel: "email", ok: false, error: err instanceof Error ? err.message : String(err) });
+          outcomes.push({ channel: "email", ok: !res.error, error: res.error?.name, providerId: res.data?.id });
+        } catch {
+          outcomes.push({ channel: "email", ok: false, error: "Resend no respondió" });
         }
       } else if (tpl.channel === "whatsapp") {
         if (!phone) {
@@ -122,23 +128,11 @@ async function handler(req: NextRequest) {
     }
 
     const anyOk = outcomes.some((o) => o.ok);
-    const errors = outcomes.filter((o) => !o.ok).map((o) => `${o.channel}: ${o.error ?? "error"}`);
-
-    // Awaited on purpose: a Supabase query builder does nothing until it is awaited, so the old
-    // `void sb.from(...).insert(...)` never wrote a row to comms_log.
-    await sb.from("comms_log").insert({
-      type: trigger,
-      subject: `${trigger} booking ${booking.id}`,
-      status: anyOk ? "sent" : "error", // only the two values already used elsewhere in comms_log
-      sent_at: now.toISOString(),
-      body_preview: `${booking.date}:${booking.time_slot}:${type}:${email}${errors.length ? ` | ${errors.join("; ").slice(0, 300)}` : ""}`,
-    });
-
-    if (!anyOk) {
-      console.error(`[booking-reminders] ${trigger} falló para ${email}: ${errors.join("; ")}`);
-      return "failed";
-    }
-    return "sent";
+    await Promise.all(outcomes.map((outcome) => logBookingAlert({
+      bookingId: booking.id as string, alert: trigger, channel: outcome.channel,
+      status: outcome.ok ? "accepted" : "failed", providerId: outcome.providerId, reason: outcome.error,
+    })));
+    return anyOk ? "sent" : "failed";
   }
 
   /** Alerts whose slot falls inside [now + startMin, now + endMin] (negative = in the past). */
@@ -189,7 +183,7 @@ async function handler(req: NextRequest) {
     return { sent, failed };
   }
 
-  const r24 = await run("reminder_24h", 23 * 60, 25 * 60);
+  const r24 = await run("reminder_24h", 24 * 60 - 10, 24 * 60 + 10);
   const r1 = await run("reminder_1h", 50, 70);
   const f24 = await run("followup_24h", -(24 * 60 + 120), -(24 * 60 - 120));
   const f72 = await run("followup_72h", -(72 * 60 + 120), -(72 * 60 - 120));
