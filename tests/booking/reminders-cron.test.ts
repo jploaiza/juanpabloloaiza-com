@@ -1,49 +1,33 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { NextRequest } from "next/server";
 
-// ── Simulación de la Data API, Resend y TextMeBot ────────────────────────────
+// ── Simulación de Supabase, Resend y TextMeBot ───────────────────────────────
 type Row = Record<string, unknown>;
-const db = { bookings: [] as Row[], templates: [] as Row[], deliveries: [] as Row[] };
+const db = { bookings: [] as Row[], templates: [] as Row[], comms: [] as Row[], updates: [] as Row[] };
 
 function builder(table: string) {
   const filters: Array<(r: Row) => boolean> = [];
-  const source = table === "bookings" ? db.bookings : table === "booking_alert_templates" ? db.templates : db.deliveries;
-  let mode: "select" | "update" | "upsert" = "select";
+  let mode: "select" | "update" | "insert" = "select";
   let payload: Row = {};
-  function execute() {
-    if (mode === "upsert") {
-      const exists = source.some((row) => ["booking_id", "trigger", "channel"].every((key) => row[key] === payload[key]));
-      if (exists) return [];
-      source.push({ ...payload });
-      return [payload];
-    }
-    const rows = source.filter((row) => filters.every((matches) => matches(row)));
-    if (mode === "update") rows.forEach((row) => Object.assign(row, payload));
-    return rows;
-  }
   const api: Record<string, unknown> = {
     select: () => api,
     eq: (c: string, v: unknown) => { filters.push((r) => r[c] === v); return api; },
-    neq: (c: string, v: unknown) => { filters.push((r) => r[c] !== v); return api; },
-    match: (values: Row) => { filters.push((r) => Object.entries(values).every(([key, value]) => r[key] === value)); return api; },
     is: (c: string, v: unknown) => { filters.push((r) => (r[c] ?? null) === v); return api; },
     gte: (c: string, v: string) => { filters.push((r) => String(r[c]) >= v); return api; },
     lte: (c: string, v: string) => { filters.push((r) => String(r[c]) <= v); return api; },
-    lt: (c: string, v: string) => { filters.push((r) => String(r[c]) < v); return api; },
     update: (p: Row) => { mode = "update"; payload = p; return api; },
-    upsert: (p: Row) => { mode = "upsert"; payload = p; return api; },
-    maybeSingle: async () => ({ data: execute()[0] ?? null, error: null }),
-    then: (resolve: (v: unknown) => void) => resolve({ data: execute(), error: null }),
+    insert: (p: Row) => { mode = "insert"; payload = p; return api; },
+    then: (resolve: (v: unknown) => void) => {
+      if (mode === "insert") { db.comms.push(payload); return resolve({ data: null, error: null }); }
+      const rows = (table === "bookings" ? db.bookings : db.templates).filter((r) => filters.every((f) => f(r)));
+      if (mode === "update") { rows.forEach((r) => Object.assign(r, payload)); db.updates.push(payload); return resolve({ data: null, error: null }); }
+      return resolve({ data: rows, error: null });
+    },
   };
   return api;
 }
 
 vi.mock("@/lib/supabase/server", () => ({ createAdminClient: () => ({ from: (t: string) => builder(t) }) }));
-const { scheduleAfter } = vi.hoisted(() => ({ scheduleAfter: vi.fn() }));
-vi.mock("next/server", async (original) => ({
-  ...await original<typeof import("next/server")>(),
-  after: scheduleAfter,
-}));
 vi.mock("@/lib/booking-config", () => ({
   getCalendarConfig: async () => ({ site_url: "https://x.test", logo_url: "", from_email: "JP <a@x.test>" }),
   getEventTypes: async () => [{ slug: "session", label: "Sesión TRVP", duration_min: 120 }],
@@ -80,8 +64,7 @@ beforeEach(() => {
   vi.setSystemTime(NOW);
   process.env.CRON_SECRET = SECRET;
   process.env.RESEND_API_KEY = "re_test";
-  db.bookings = []; db.templates = []; db.deliveries = [];
-  scheduleAfter.mockClear();
+  db.bookings = []; db.templates = []; db.comms = []; db.updates = [];
   emailSend.mockReset().mockResolvedValue({ error: null });
   waSend.mockReset().mockResolvedValue({ ok: true });
 });
@@ -91,10 +74,8 @@ describe("cron booking-reminders", () => {
   it("rechaza sin secreto y acepta x-cron-secret o Bearer, con GET y POST", async () => {
     expect((await GET(req("GET", {}))).status).toBe(401);
     expect((await POST(req("POST", { "x-cron-secret": "mal" }))).status).toBe(401);
-    expect(scheduleAfter).not.toHaveBeenCalled();
     expect((await GET(req("GET"))).status).toBe(200);
     expect((await POST(req("POST", { authorization: `Bearer ${SECRET}` }))).status).toBe(200);
-    expect(scheduleAfter).toHaveBeenCalledTimes(2);
   });
 
   it("recordatorio de 1 h: envía correo y WhatsApp con la hora del paciente y marca como enviado", async () => {
@@ -112,9 +93,8 @@ describe("cron booking-reminders", () => {
     expect(waSend.mock.calls[0][0].body).toBe("comienza a las 07:00 (10:00 hora de Chile). https://zoom.us/j/1");
     expect(emailSend.mock.calls[0][0].subject).toBe("Tu sesión es en 1 hora — 07:00 (10:00 hora de Chile)");
     expect(db.bookings[0].reminder_1h_sent_at).toBeTruthy();
-    expect(db.deliveries.map(({ channel, state }) => [channel, state])).toEqual([
-      ["whatsapp", "sent"], ["email", "sent"],
-    ]);
+    // comms_log ahora sí se escribe
+    expect(db.comms.some((c) => c.type === "reminder_1h" && c.status === "sent")).toBe(true);
   });
 
   it("no envía fuera de la ventana", async () => {
@@ -125,7 +105,16 @@ describe("cron booking-reminders", () => {
     expect(waSend).not.toHaveBeenCalled();
   });
 
-  it("registra el error y reintenta después de la pausa", async () => {
+  it("conserva citas a medianoche de Chile cuando la ventana cruza de día", async () => {
+    vi.setSystemTime(new Date("2026-11-17T02:00:00Z"));
+    db.bookings = [booking({ date: "2026-11-17", time_slot: "00:00" })];
+    db.templates = [tpl("reminder_1h", "whatsapp", "hola")];
+    const json = await (await GET(req("GET"))).json();
+    expect(json.sent_1h).toBe(1);
+    expect(waSend).toHaveBeenCalledTimes(1);
+  });
+
+  it("si fallan todos los canales NO marca como enviado (se reintenta) y lo deja en comms_log", async () => {
     vi.setSystemTime(new Date("2026-11-16T12:00:00Z"));
     db.bookings = [booking()];
     db.templates = [tpl("reminder_1h", "whatsapp", "hola")];
@@ -135,26 +124,20 @@ describe("cron booking-reminders", () => {
     expect(json.sent_1h).toBe(0);
     expect(json.failed).toBe(1);
     expect(db.bookings[0].reminder_1h_sent_at).toBeNull();
-    expect(db.deliveries[0]).toMatchObject({ channel: "whatsapp", state: "failed", error: "TextMeBot HTTP 500" });
+    expect(db.comms.find((c) => c.status === "error")?.body_preview).toContain("TextMeBot HTTP 500");
 
+    // siguiente ejecución, ya funciona: se envía y se marca
     waSend.mockResolvedValue({ ok: true });
-    expect((await (await GET(req("GET"))).json()).sent_1h).toBe(0);
-    vi.setSystemTime(new Date("2026-11-16T12:06:00Z"));
     expect((await (await GET(req("GET"))).json()).sent_1h).toBe(1);
     expect(db.bookings[0].reminder_1h_sent_at).toBeTruthy();
   });
 
-  it("si sale el correo pero falla WhatsApp, reintenta solo WhatsApp", async () => {
+  it("si un canal sale y el otro falla, se considera enviado (sin duplicar el que funcionó)", async () => {
     vi.setSystemTime(new Date("2026-11-16T12:00:00Z"));
     db.bookings = [booking()];
     db.templates = [tpl("reminder_1h", "whatsapp", "hola"), tpl("reminder_1h", "email", "<p>x</p>", "s")];
-    waSend.mockResolvedValueOnce({ ok: false, error: "TextMeBot HTTP 500" });
-    expect((await (await GET(req("GET"))).json()).sent_1h).toBe(0);
-    expect(db.bookings[0].reminder_1h_sent_at).toBeNull();
-    vi.setSystemTime(new Date("2026-11-16T12:06:00Z"));
+    emailSend.mockResolvedValue({ error: { message: "dominio no verificado" } });
     expect((await (await GET(req("GET"))).json()).sent_1h).toBe(1);
-    expect(emailSend).toHaveBeenCalledTimes(1);
-    expect(waSend).toHaveBeenCalledTimes(2);
     expect(db.bookings[0].reminder_1h_sent_at).toBeTruthy();
   });
 

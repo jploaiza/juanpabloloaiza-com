@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { createAnonClient } from "@/lib/neon/pg";
+import { createClient } from "@supabase/supabase-js";
 import { rateLimit, getIp } from "@/lib/rate-limit";
 
 const ALLOWED_EVENTS = new Set([
@@ -40,7 +40,10 @@ export async function POST(req: NextRequest) {
       ? Object.fromEntries(Object.entries(rawProps as Record<string, unknown>).filter(([k]) => !BLOCKED_KEYS.has(k)))
       : {};
 
-    const supabase = createAnonClient();
+    const supabase = createClient(
+      process.env.NEXT_PUBLIC_SUPABASE_URL!,
+      process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!
+    );
 
     await supabase.from("events").insert({
       event_name: name,

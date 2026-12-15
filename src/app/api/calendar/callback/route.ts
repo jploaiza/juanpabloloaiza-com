@@ -2,95 +2,88 @@
  * GET /api/calendar/callback
  *
  * Maneja el retorno de Google OAuth2.
- * Intercambia el código por tokens y los guarda en Neon.
+ * Intercambia el código por tokens y los guarda en Supabase.
  */
 
 import { NextRequest, NextResponse } from "next/server";
 import { createClient, createAdminClient } from "@/lib/supabase/server";
-import { CALENDAR_SETTINGS_PATH, exchangeCodeForTokens, getCalendarOrigin, getCalendarReturnTo, getRedirectUri } from "@/lib/google-calendar";
+import { exchangeCodeForTokens, getRedirectUri } from "@/lib/google-calendar";
 
 export async function GET(req: NextRequest) {
   const { searchParams } = req.nextUrl;
   const code = searchParams.get("code");
   const stateParam = searchParams.get("state");
-  let returnTo = CALENDAR_SETTINGS_PATH;
-  let verifiedState = false;
-  const returnToCalendar = (error?: string, signIn = false) => {
-    const url = new URL(returnTo, getCalendarOrigin(req));
-    url.searchParams.delete("gcal_error");
-    url.searchParams.delete("gcal_connected");
-    if (error) url.searchParams.set("gcal_error", error);
-    else url.searchParams.set("gcal_connected", "1");
-    const loginUrl = new URL("/academy/login", url);
-    loginUrl.searchParams.set("redirect", `${url.pathname}${url.search}`);
-    const response = NextResponse.redirect(signIn ? loginUrl : url);
-    if (verifiedState) response.cookies.delete("gcal_oauth_csrf");
-    return response;
-  };
+  const error = searchParams.get("error");
 
-  if (!stateParam) return returnToCalendar("state_mismatch");
+  const returnFallback = "/admin/pacientes";
 
-  let userId: unknown;
+  // User denied access
+  if (error) {
+    return NextResponse.redirect(new URL(`${returnFallback}?gcal_error=${encodeURIComponent(error)}`, req.url));
+  }
+
+  if (!code || !stateParam) {
+    return NextResponse.redirect(new URL(`${returnFallback}?gcal_error=missing_params`, req.url));
+  }
+
+  // Verify CSRF state
+  let returnTo = returnFallback;
   try {
     const decoded = JSON.parse(Buffer.from(stateParam, "base64url").toString());
     const storedCsrf = req.cookies.get("gcal_oauth_csrf")?.value;
     if (!storedCsrf || storedCsrf !== decoded.csrf) {
-      return returnToCalendar("state_mismatch");
+      return NextResponse.redirect(new URL(`${returnFallback}?gcal_error=state_mismatch`, req.url));
     }
-    verifiedState = true;
-    returnTo = getCalendarReturnTo(decoded.returnTo);
-    userId = decoded.userId;
+    // Allowlist known admin prefixes to prevent open redirect
+    const ALLOWED = ["/admin", "/academy"];
+    if (decoded.returnTo && ALLOWED.some((p) => decoded.returnTo.startsWith(p))) {
+      returnTo = decoded.returnTo;
+    }
   } catch {
-    return returnToCalendar("state_mismatch");
+    return NextResponse.redirect(new URL(`${returnFallback}?gcal_error=invalid_state`, req.url));
   }
-  if (searchParams.has("error")) return returnToCalendar("google_denied");
-  if (!code) return returnToCalendar("state_mismatch");
 
+  // Verify admin session
   const supabase = await createClient();
   const { data: { user } } = await supabase.auth.getUser();
-  if (!user) return returnToCalendar("session_expired", true);
-  if (user.id !== userId) return returnToCalendar("session_changed");
-  const { data: profile } = await supabase.from("profiles").select("role").eq("id", user.id).maybeSingle();
-  if (profile?.role !== "admin") return returnToCalendar("session_changed");
+  if (!user) {
+    return NextResponse.redirect(new URL(`${returnFallback}?gcal_error=unauthenticated`, req.url));
+  }
 
-  const redirectUri = getRedirectUri(req);
+  // Exchange code for tokens
+  const redirectUri = getRedirectUri(req.url);
   let tokens;
   try {
     tokens = await exchangeCodeForTokens(code, redirectUri);
-  } catch {
-    return returnToCalendar("exchange_failed");
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : "exchange_failed";
+    return NextResponse.redirect(new URL(`${returnTo}?gcal_error=${encodeURIComponent(msg)}`, req.url));
   }
-  if (!tokens.refresh_token) return returnToCalendar("consent_required");
 
+  // Upsert tokens in Supabase
   const adminSb = await createAdminClient();
   const expiresAt = new Date(Date.now() + tokens.expires_in * 1000).toISOString();
-  const { data: previous, error: readError } = await adminSb
-    .from("google_calendar_tokens")
-    .select("calendar_id")
-    .eq("user_id", user.id)
-    .maybeSingle();
-  if (readError) {
-    console.error("[calendar:callback] lookup", readError.code);
-    return returnToCalendar("save_failed");
-  }
+
   const { error: dbErr } = await adminSb
     .from("google_calendar_tokens")
     .upsert(
       {
         user_id: user.id,
         access_token: tokens.access_token,
-        refresh_token: tokens.refresh_token,
+        refresh_token: tokens.refresh_token ?? null,
         expires_at: expiresAt,
-        calendar_id: previous?.calendar_id ?? "primary",
+        calendar_id: "primary",
         updated_at: new Date().toISOString(),
       },
       { onConflict: "user_id" },
     );
 
   if (dbErr) {
-    console.error("[calendar:callback] upsert", dbErr.code);
-    return returnToCalendar("save_failed");
+    return NextResponse.redirect(new URL(`${returnTo}?gcal_error=${encodeURIComponent(dbErr.message)}`, req.url));
   }
 
-  return returnToCalendar();
+  // Clear CSRF cookie and redirect
+  const res = NextResponse.redirect(new URL(`${returnTo}?gcal_connected=1`, req.url));
+  res.cookies.delete("gcal_oauth_csrf");
+  return res;
 }
