@@ -1,13 +1,13 @@
 import { redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
-import { Plus_Jakarta_Sans } from "next/font/google";
+import localFont from "next/font/local";
 import AcademyHeader from "@/components/academy/AcademyHeader";
 import { AdminSidebar, AdminBottomNav } from "@/components/academy/AdminNav";
 
-const jakarta = Plus_Jakarta_Sans({
+const jakarta = localFont({
   variable: "--font-admin",
-  subsets: ["latin"],
-  weight: ["400", "500", "600", "700"],
+  src: "../../../fonts/plus-jakarta-sans/files/plus-jakarta-sans-latin-wght-normal.woff2",
+  weight: "400 700",
   display: "swap",
 });
 

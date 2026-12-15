@@ -1,16 +1,16 @@
 import type { Metadata } from "next";
-import { Source_Serif_4, Libre_Baskerville } from "next/font/google";
 import localFont from "next/font/local";
 import "./globals.css";
 import WhatsAppButton from "@/components/WhatsAppButton";
 import PageTracker from "@/components/PageTracker";
 import { SITE_URL } from "@/lib/site";
 
-const sourceSerif4 = Source_Serif_4({
+const sourceSerif4 = localFont({
   variable: "--font-crimson",
-  subsets: ["latin"],
-  weight: ["400", "600", "700"],
-  style: ["normal", "italic"],
+  src: [
+    { path: "./fonts/source-serif-4/files/source-serif-4-latin-wght-normal.woff2", weight: "400 700", style: "normal" },
+    { path: "./fonts/source-serif-4/files/source-serif-4-latin-wght-italic.woff2", weight: "400 700", style: "italic" },
+  ],
 });
 
 const dmSans = localFont({
@@ -21,11 +21,12 @@ const dmSans = localFont({
   ],
 });
 
-const libreBaskervilleCinzel = Libre_Baskerville({
+const libreBaskervilleCinzel = localFont({
   variable: "--font-cinzel",
-  subsets: ["latin"],
-  weight: ["400", "700"],
-  style: ["normal", "italic"],
+  src: [
+    { path: "./fonts/libre-baskerville/files/libre-baskerville-latin-wght-normal.woff2", weight: "400 700", style: "normal" },
+    { path: "./fonts/libre-baskerville/files/libre-baskerville-latin-wght-italic.woff2", weight: "400 700", style: "italic" },
+  ],
 });
 
 export const metadata: Metadata = {
