@@ -1,11 +1,11 @@
 import { NextResponse } from "next/server";
-import { getAllPublishedPosts } from "@/lib/supabase/blog";
+import { getPostSummaries } from "@/lib/blog-index";
 import { SITE_URL } from "@/lib/site";
 
 export const dynamic = "force-dynamic";
 
 export async function GET() {
-  const posts = await getAllPublishedPosts().catch(() => []);
+  const posts = await getPostSummaries();
 
   const blogLines = posts
     .map((p) => `- [${p.title}](${SITE_URL}/blog/${p.slug}/): ${p.excerpt ?? ""}`)

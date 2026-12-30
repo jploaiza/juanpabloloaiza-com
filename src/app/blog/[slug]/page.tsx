@@ -2,7 +2,8 @@ import type { Metadata } from "next";
 import Header from "@/components/Header";
 import { notFound } from "next/navigation";
 import ArticleContent from "./ArticleContent";
-import { getPublishedPostBySlug, getAllPublishedPosts, getAllPublishedSlugs } from "@/lib/supabase/blog";
+import { getPublishedPostBySlug, getAllPublishedSlugs } from "@/lib/supabase/blog";
+import { getBlogIndex } from "@/lib/blog-index";
 import { SITE_URL } from "@/lib/site";
 import { getRelatedPosts, getTopics } from "@/lib/blog-topics";
 import { autoLinkContent } from "@/lib/internal-links";
@@ -92,14 +93,14 @@ export default async function ArticlePage({
   const post = await getPublishedPostBySlug(slug);
   if (!post) notFound();
 
-  const allPosts = await getAllPublishedPosts();
+  const { posts: allPosts, anchors } = await getBlogIndex().catch(() => ({ posts: [], anchors: new Map<string, number>() }));
   const idx = allPosts.findIndex((p) => p.slug === slug);
   const previousPost = idx > 0 ? allPosts[idx - 1] : null;
   const nextPost = idx < allPosts.length - 1 ? allPosts[idx + 1] : null;
   const relatedPosts = getRelatedPosts(post, allPosts, 6);
   const topics = getTopics(allPosts);
   // Enlaces internos contextuales: solo 7 de 99 artículos enlazaban a otros dentro del texto.
-  const internallyLinked = autoLinkContent(post, allPosts).content;
+  const internallyLinked = autoLinkContent(post, allPosts, undefined, anchors).content;
   // Enlaces contextuales hacia las fichas de autores del portal regresionvidaspasadas.com.
   const linkedPost = { ...post, content: autoLinkPortal(internallyLinked).content };
 

@@ -1,3 +1,5 @@
+import { revalidateTag } from "next/cache";
+import { BLOG_TAG } from "@/lib/blog-index";
 import { NextResponse } from "next/server";
 import { createClient, createAdminClient } from "@/lib/supabase/server";
 import { blogPosts } from "@/lib/blog-data";
@@ -56,6 +58,8 @@ export async function POST() {
   if (error) {
     return dbErr("admin:blog:seed", error);
   }
+
+  revalidateTag(BLOG_TAG, { expire: 0 });
 
   return NextResponse.json({
     message: `Inserted ${inserted?.length} posts.`,

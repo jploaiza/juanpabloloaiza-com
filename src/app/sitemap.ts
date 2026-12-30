@@ -1,6 +1,6 @@
 import { MetadataRoute } from "next";
 import { getAllBlogPosts } from "@/lib/blog-data";
-import { getAllPublishedPosts } from "@/lib/supabase/blog";
+import { getPostSummaries } from "@/lib/blog-index";
 import { getTopics, MIN_POSTS_TO_INDEX } from "@/lib/blog-topics";
 import { SITE_URL } from "@/lib/site";
 import { VIDEO_POSTER } from "@/lib/videos";
@@ -17,7 +17,7 @@ const asDate = (d: string) => {
 
 export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
   const staticPosts = getAllBlogPosts();
-  const supabasePosts = await getAllPublishedPosts().catch(() => []);
+  const supabasePosts = await getPostSummaries();
 
   // Merge: Supabase posts take precedence; static posts fill the rest
   const staticSlugs = new Set(supabasePosts.map((p) => p.slug));

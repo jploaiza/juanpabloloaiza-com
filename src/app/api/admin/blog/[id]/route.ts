@@ -1,3 +1,5 @@
+import { revalidateTag } from "next/cache";
+import { BLOG_TAG } from "@/lib/blog-index";
 import { NextRequest, NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/server";
@@ -74,6 +76,7 @@ export async function PATCH(
     return dbErr("admin:blog:id", error);
   }
 
+  revalidateTag(BLOG_TAG, { expire: 0 });
   return NextResponse.json({ post });
 }
 
@@ -107,5 +110,6 @@ export async function DELETE(
     return dbErr("admin:blog:id", error);
   }
 
+  revalidateTag(BLOG_TAG, { expire: 0 });
   return NextResponse.json({ success: true });
 }

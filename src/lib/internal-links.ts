@@ -83,7 +83,7 @@ export function countInternalLinks(content: string): number {
 let dfKey = "";
 let dfCache = new Map<string, number>();
 
-function genericSlugs(all: LinkablePost[]): Map<string, number> {
+export function anchorFrequency(all: LinkablePost[]): Map<string, number> {
   const key = `${all.length}:${all.reduce((n, p) => n + p.content.length, 0)}`;
   if (key === dfKey) return dfCache;
   const folded = all.map((p) => fold(p.content));
@@ -103,9 +103,11 @@ export function autoLinkContent(
   post: LinkablePost,
   all: LinkablePost[],
   maxLinks = MAX_LINKS,
+  /** Frecuencias ya calculadas, para cuando `all` viene sin el cuerpo de los artículos. */
+  frequency?: Map<string, number>,
 ): { content: string; links: AppliedLink[] } {
   if (countInternalLinks(post.content) >= SKIP_IF_ALREADY_LINKED) return { content: post.content, links: [] };
-  const df = genericSlugs(all);
+  const df = frequency ?? anchorFrequency(all);
 
   const already = new Set(
     Array.from(post.content.matchAll(/\]\((?:https?:\/\/(?:www\.)?juanpabloloaiza\.com)?\/blog\/([^)#?\s]+)/g)).map((m) => m[1]),

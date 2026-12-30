@@ -55,9 +55,10 @@ function anonClient() {
   );
 }
 
-export async function getAllPublishedPosts() {
+/** Descarga completa (cara). Las páginas públicas usan `@/lib/blog-index`. */
+export async function fetchPublishedPosts() {
   const supabase = anonClient();
-  const { data } = await supabase
+  const { data, error } = await supabase
     .from("blog_posts")
     .select(
       "id, slug, title, excerpt, content, featured_image_url, tags, status, seo_title, seo_description, published_at, created_at"
@@ -65,7 +66,12 @@ export async function getAllPublishedPosts() {
     .eq("status", "published")
     .order("published_at", { ascending: false });
 
+  if (error) throw new Error(`blog_posts: ${error.message}`);
   return (data ?? []).map(toDisplayPost);
+}
+
+export async function getAllPublishedPosts() {
+  return fetchPublishedPosts().catch(() => []);
 }
 
 export async function getPublishedPostBySlug(slug: string) {

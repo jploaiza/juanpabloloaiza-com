@@ -3,7 +3,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import Header from "@/components/Header";
 import Footer from "@/components/Footer";
-import { getAllPublishedPosts } from "@/lib/supabase/blog";
+import { getPostSummaries } from "@/lib/blog-index";
 import { getPostsForTopic, getTopics, MIN_POSTS_TO_INDEX } from "@/lib/blog-topics";
 import { SITE_URL } from "@/lib/site";
 
@@ -14,14 +14,14 @@ type Params = { tema: string };
 // Misma razón que en /blog/[slug]: sin esto la ruta se renderiza en cada petición.
 export async function generateStaticParams() {
   try {
-    return getTopics(await getAllPublishedPosts()).map((t) => ({ tema: t.slug }));
+    return getTopics(await getPostSummaries()).map((t) => ({ tema: t.slug }));
   } catch {
     return [];
   }
 }
 
 async function load(tema: string) {
-  const all = await getAllPublishedPosts();
+  const all = await getPostSummaries();
   const topics = getTopics(all);
   const topic = topics.find((t) => t.slug === tema);
   return { all, topics, topic, posts: topic ? getPostsForTopic(all, tema) : [] };

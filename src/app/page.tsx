@@ -13,25 +13,10 @@ const EntityLiberationSection = dynamic(() => import("@/components/sections/Enti
 const AdmissionSection = dynamic(() => import("@/components/sections/AdmissionSection"));
 const BlogSection = dynamic(() => import("@/components/sections/BlogSection"));
 const ContactSection = dynamic(() => import("@/components/sections/ContactSection"));
-import { createClient } from "@/lib/supabase/server";
-import { toDisplayPost, type SupabasePost } from "@/lib/supabase/blog";
-
-async function getBlogPosts() {
-  try {
-    const supabase = await createClient();
-    const { data } = await supabase
-      .from("blog_posts")
-      .select("id, slug, title, excerpt, content, featured_image_url, tags, status, seo_title, seo_description, published_at, created_at")
-      .eq("status", "published")
-      .order("published_at", { ascending: false });
-    return (data ?? []).map((p) => toDisplayPost(p as SupabasePost));
-  } catch {
-    return [];
-  }
-}
+import { getPostSummaries } from "@/lib/blog-index";
 
 export default async function Home() {
-  const blogPosts = await getBlogPosts();
+  const blogPosts = await getPostSummaries();
   return (
     <main className="min-h-screen bg-black">
       {/* Preload LCP hero image only on the homepage */}

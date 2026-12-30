@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { anchorTokens, autoLinkContent, type LinkablePost } from "../../src/lib/internal-links";
+import { anchorTokens, autoLinkContent, anchorFrequency, type LinkablePost } from "../../src/lib/internal-links";
 
 const mk = (slug: string, content: string, tags: string[] = ["a"]): LinkablePost => ({ slug, title: slug, tags, content });
 
@@ -35,5 +35,18 @@ describe("autoLinkContent", () => {
   it("no modifica artículos que ya tienen 3 enlaces internos", () => {
     const post = mk("origen", "[a](/blog/a) [b](/blog/b) [c](/blog/c) hipnosis para el duelo");
     expect(autoLinkContent(post, [post, target, ...filler]).links).toEqual([]);
+  });
+});
+
+describe("autoLinkContent con frecuencias precalculadas", () => {
+  it("da el mismo resultado aunque los demás artículos vengan sin cuerpo", () => {
+    const target: LinkablePost = { slug: "hipnosis-para-el-duelo", title: "t", content: "texto" };
+    const post: LinkablePost = { slug: "otro", title: "o", content: "La hipnosis para el duelo ayuda." };
+    const filler = Array.from({ length: 10 }, (_, i) => ({ slug: `x${i}`, title: "x", content: "nada" }));
+    const all = [post, target, ...filler];
+    const slim = all.map((p) => ({ ...p, content: "" }));
+    const full = autoLinkContent(post, all);
+    expect(full.links).toHaveLength(1);
+    expect(autoLinkContent(post, slim, undefined, anchorFrequency(all))).toEqual(full);
   });
 });

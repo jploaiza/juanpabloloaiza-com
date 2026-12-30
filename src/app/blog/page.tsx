@@ -3,7 +3,7 @@ import { redirect } from "next/navigation";
 import { SITE_URL } from "@/lib/site";
 import Header from "@/components/Header";
 import BlogContent from "./BlogContent";
-import { getAllPublishedPosts } from "@/lib/supabase/blog";
+import { getPostSummaries } from "@/lib/blog-index";
 import { getTopics } from "@/lib/blog-topics";
 
 export const dynamic = "force-dynamic";
@@ -58,7 +58,7 @@ export default async function BlogPage({ searchParams }: { searchParams: SearchP
   // /blog?page=1 se redirige en middleware.ts
   const page = parsePage((await searchParams).page);
 
-  const posts = await getAllPublishedPosts();
+  const posts = await getPostSummaries();
   if (page > Math.max(1, Math.ceil(posts.length / 10))) redirect("/blog");
   return (
     <>
