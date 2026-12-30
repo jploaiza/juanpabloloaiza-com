@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect, useCallback } from "react";
+import { useState, useEffect, useCallback, useSyncExternalStore } from "react";
 import {
   ChevronLeft, ChevronRight, Clock, Check, Loader2,
   AlertCircle, UserCheck, Globe, Copy, Video, Calendar, Link, Timer,
@@ -57,7 +57,22 @@ const B = "font-baskerville";
 const inputCls = `w-full bg-white border border-gray-200 text-gray-900 px-4 py-3 ${B} text-base focus:outline-none focus:border-[#C5A059] focus:ring-1 focus:ring-[#C5A059]/20 transition placeholder-gray-400 rounded-sm`;
 const labelCls = `block ${B} text-xs font-semibold uppercase tracking-widest text-gray-500 mb-2`;
 
-export default function BookingWidget({ type, rescheduleCode, prefillEmail, prefillName, prefillPhone }: Props) {
+const noSubscribe = () => () => {};
+
+/**
+ * El calendario depende de la fecha actual, así que solo se dibuja en el navegador. Si se
+ * prerenderiza, el HTML conserva el "hoy" del día del despliegue y React no corrige los
+ * atributos (disabled, clases) al hidratar: los días quedan desfasados y no responden.
+ */
+export default function BookingWidget(props: Props) {
+  const isClient = useSyncExternalStore(noSubscribe, () => true, () => false);
+  if (!isClient) {
+    return <p className="py-16 text-center text-gray-400">Cargando calendario…</p>;
+  }
+  return <BookingCalendar {...props} />;
+}
+
+function BookingCalendar({ type, rescheduleCode, prefillEmail, prefillName, prefillPhone }: Props) {
   // Los días del calendario son fechas de Chile (la agenda se publica en hora de Chile).
   const todayStr = todayInChile();
   const [todayY, todayM] = todayStr.split("-").map(Number);
