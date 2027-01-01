@@ -55,3 +55,10 @@ docs/
 *.tsbuildinfo
 next-env.d.ts
 .env*.local
+
+# Cloudflare: datos exportados (contienen información personal) y compilación
+/migration/cloudflare/data/
+/.open-next/
+.wrangler/
+.dev.vars
+._*

@@ -4,3 +4,10 @@ node_modules
 .next
 .env.local
 .env.*.local
+
+migration/cloudflare/data
+
+.wrangler
+.dev.vars
+.open-next
+._*

@@ -1,0 +1,11 @@
+{
+  "$schema": "https://unpkg.com/wrangler/config-schema.json",
+  "name": "jpl-d1-proxy",
+  "main": "worker.js",
+  "compatibility_date": "2026-12-01",
+  "workers_dev": true,
+  "preview_urls": false,
+  "d1_databases": [
+    { "binding": "DB", "database_name": "jpl-web", "database_id": "8fc31a71-1d88-4faa-b134-58ebdaab0b3f" }
+  ]
+}

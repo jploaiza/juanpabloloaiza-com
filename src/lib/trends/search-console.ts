@@ -1,4 +1,6 @@
-import { google } from "googleapis";
+// Llama a la API REST directamente: la librería `googleapis` pesaba ~12 MB y el Worker
+// superaba el límite de CPU al arrancar en Cloudflare.
+import { createSign } from "node:crypto";
 
 export interface GscRow {
   query: string;
@@ -9,15 +11,22 @@ export interface GscRow {
   position: number;
 }
 
-function getAuth() {
+const TOKEN_URL = "https://oauth2.googleapis.com/token";
+
+const base64url = (value: object) => Buffer.from(JSON.stringify(value)).toString("base64url");
+
+function tokenRequest(): URLSearchParams | null {
   const refreshToken = process.env.GOOGLE_OAUTH_REFRESH_TOKEN;
   const clientId = process.env.GOOGLE_OAUTH_CLIENT_ID;
   const clientSecret = process.env.GOOGLE_OAUTH_CLIENT_SECRET;
 
   if (refreshToken && clientId && clientSecret) {
-    const oauth2 = new google.auth.OAuth2(clientId, clientSecret);
-    oauth2.setCredentials({ refresh_token: refreshToken });
-    return oauth2;
+    return new URLSearchParams({
+      grant_type: "refresh_token",
+      refresh_token: refreshToken,
+      client_id: clientId,
+      client_secret: clientSecret,
+    });
   }
 
   // Fallback: service account JWT (only works if account is added to GSC)
@@ -25,10 +34,19 @@ function getAuth() {
   const key = (process.env.GOOGLE_SA_PRIVATE_KEY ?? "").replace(/\\n/g, "\n");
   if (!email || !key) return null;
 
-  return new google.auth.JWT({
-    email,
-    key,
-    scopes: ["https://www.googleapis.com/auth/webmasters.readonly"],
+  const now = Math.floor(Date.now() / 1000);
+  const unsigned = `${base64url({ alg: "RS256", typ: "JWT" })}.${base64url({
+    iss: email,
+    scope: "https://www.googleapis.com/auth/webmasters.readonly",
+    aud: TOKEN_URL,
+    iat: now,
+    exp: now + 3600,
+  })}`;
+  const signature = createSign("RSA-SHA256").update(unsigned).sign(key, "base64url");
+
+  return new URLSearchParams({
+    grant_type: "urn:ietf:params:oauth:grant-type:jwt-bearer",
+    assertion: `${unsigned}.${signature}`,
   });
 }
 
@@ -37,26 +55,37 @@ export async function fetchTopQueries(opts: {
   endDate: string;
   country?: string;
 }): Promise<GscRow[]> {
-  const auth = getAuth();
-  if (!auth) return [];
-
   const siteUrl = process.env.GSC_SITE_URL ?? "";
   if (!siteUrl) return [];
 
   try {
-    const sc = google.searchconsole({ version: "v1", auth });
-    const res = await sc.searchanalytics.query({
-      siteUrl,
-      requestBody: {
-        startDate: opts.startDate,
-        endDate: opts.endDate,
-        dimensions: ["query", "country"],
-        rowLimit: 5000,
-        ...(opts.country ? { dimensionFilterGroups: [{ filters: [{ dimension: "country", expression: opts.country, operator: "equals" }] }] } : {}),
-      },
-    });
+    const body = tokenRequest();
+    if (!body) return [];
 
-    return (res.data.rows ?? []).map((r) => ({
+    const tokenRes = await fetch(TOKEN_URL, { method: "POST", body });
+    if (!tokenRes.ok) throw new Error(`token ${tokenRes.status}`);
+    const { access_token } = (await tokenRes.json()) as { access_token: string };
+
+    const res = await fetch(
+      `https://searchconsole.googleapis.com/webmasters/v3/sites/${encodeURIComponent(siteUrl)}/searchAnalytics/query`,
+      {
+        method: "POST",
+        headers: { Authorization: `Bearer ${access_token}`, "Content-Type": "application/json" },
+        body: JSON.stringify({
+          startDate: opts.startDate,
+          endDate: opts.endDate,
+          dimensions: ["query", "country"],
+          rowLimit: 5000,
+          ...(opts.country ? { dimensionFilterGroups: [{ filters: [{ dimension: "country", expression: opts.country, operator: "equals" }] }] } : {}),
+        }),
+      },
+    );
+    if (!res.ok) throw new Error(`searchAnalytics ${res.status}`);
+    const data = (await res.json()) as {
+      rows?: { keys?: string[]; clicks?: number; impressions?: number; ctr?: number; position?: number }[];
+    };
+
+    return (data.rows ?? []).map((r) => ({
       query: r.keys?.[0] ?? "",
       country: r.keys?.[1] ?? "all",
       clicks: r.clicks ?? 0,

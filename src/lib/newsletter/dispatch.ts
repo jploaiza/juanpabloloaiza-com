@@ -1,4 +1,4 @@
-import type { SupabaseClient } from "@supabase/supabase-js";
+import type { DbClient } from "@/lib/db/client";
 import type { Resend } from "resend";
 import { renderCampaignHtml, personalize } from "@/lib/newsletter/renderer";
 import { BRANDS, belongsToBrandAudience, brandFromSenderEmail } from "@/lib/newsletter/brands";
@@ -20,7 +20,7 @@ export interface DispatchResult {
  * no envía a quienes se suscribieron solo a través de otra marca.
  */
 export async function dispatchScheduledCampaigns(
-  supabase: SupabaseClient,
+  supabase: DbClient,
   resend: Resend,
   opts: { campaignId?: string; limit?: number } = {},
 ): Promise<DispatchResult> {

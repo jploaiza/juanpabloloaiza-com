@@ -1,0 +1,26 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "juanpabloloaiza-web",
+  "main": "cloudflare-worker.js",
+  "compatibility_date": "2026-12-01",
+  "workers_dev": true,
+  "preview_urls": false,
+  "compatibility_flags": ["nodejs_compat", "global_fetch_strictly_public"],
+  "assets": { "directory": ".open-next/assets", "binding": "ASSETS" },
+  // Workers Cache solo en "Cached"; el punto de entrada por defecto siempre se ejecuta
+  "exports": {
+    "default": { "type": "worker", "cache": { "enabled": false } },
+    "Cached": { "type": "worker", "cache": { "enabled": true } }
+  },
+  "services": [{ "binding": "WORKER_SELF_REFERENCE", "service": "juanpabloloaiza-web" }],
+  "d1_databases": [
+    { "binding": "DB", "database_name": "jpl-web", "database_id": "8fc31a71-1d88-4faa-b134-58ebdaab0b3f" },
+    { "binding": "NEXT_TAG_CACHE_D1", "database_name": "jpl-web", "database_id": "8fc31a71-1d88-4faa-b134-58ebdaab0b3f" }
+  ],
+  "r2_buckets": [{ "binding": "NEXT_INC_CACHE_R2_BUCKET", "bucket_name": "jpl-next-cache" }],
+  "durable_objects": { "bindings": [{ "name": "NEXT_CACHE_DO_QUEUE", "class_name": "DOQueueHandler" }] },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["DOQueueHandler"] }],
+  // Mismos horarios que vercel.json (UTC). En Cloudflare el domingo es 1, así que lunes = "MON".
+  "triggers": { "crons": ["0 14 * * MON", "0 13 * * *", "0 10 * * *", "0 14 * * *"] },
+  "observability": { "enabled": true }
+}

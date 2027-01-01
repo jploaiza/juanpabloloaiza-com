@@ -1,4 +1,4 @@
-import { createBrowserClient } from "@supabase/ssr";
+import { publicClient as anonClient } from "@/lib/db/client";
 import { SITE_URL } from "@/lib/site";
 
 export type SupabasePost = {
@@ -46,13 +46,6 @@ export function toDisplayPost(p: SupabasePost) {
     seoTitle: p.seo_title?.trim() || undefined,
     seoDescription: p.seo_description?.trim() || undefined,
   };
-}
-
-function anonClient() {
-  return createBrowserClient(
-    process.env.NEXT_PUBLIC_SUPABASE_URL!,
-    process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!
-  );
 }
 
 /** Descarga completa (cara). Las páginas públicas usan `@/lib/blog-index`. */

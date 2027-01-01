@@ -58,7 +58,8 @@ export default async function StudentDetailPage({ params }: Props) {
   const progressMap: Record<string, { is_completed: boolean; watch_seconds: number; real_play_seconds: number; completed_at: string | null; last_watched_at: string | null }> =
     Object.fromEntries((progressRows ?? []).map((p) => [p.lesson_id, p]));
 
-  const sortedSections = (sections ?? [])
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const sortedSections: { id: string; title: string; lessons: any[] }[] = (sections ?? [])
     .sort((a, b) => a.order_index - b.order_index)
     .map((s) => ({
       ...s,

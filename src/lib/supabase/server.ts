@@ -1,36 +1,38 @@
-import { createServerClient } from "@supabase/ssr";
-import { createClient as createSupabaseClient } from "@supabase/supabase-js";
+// Mismo nombre y forma que antes (cuando usaba Supabase) para no tocar quien lo importa.
 import { cookies } from "next/headers";
+import { dbClient } from "@/lib/db/client";
+import { readSessionToken, SESSION_COOKIE } from "@/lib/db/session";
+import { findUser, isAdmin, type User } from "@/lib/db/users";
+import type { Actor } from "@/lib/db/types";
 
 export async function createClient() {
   const cookieStore = await cookies();
+  let current: Promise<User | null> | null = null;
+  let actor: Promise<Actor> | null = null;
 
-  return createServerClient(
-    process.env.NEXT_PUBLIC_SUPABASE_URL!,
-    process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!,
-    {
-      cookies: {
-        getAll() {
-          return cookieStore.getAll();
-        },
-        setAll(cookiesToSet) {
-          try {
-            cookiesToSet.forEach(({ name, value, options }) =>
-              cookieStore.set(name, value, options)
-            );
-          } catch {
-            // Server component — cookies can't be set from here
-          }
-        },
+  const user = () =>
+    (current ??= readSessionToken(cookieStore.get(SESSION_COOKIE)?.value).then((id) =>
+      id ? findUser("id", id) : null
+    ));
+  const who = () =>
+    (actor ??= user().then(async (u) => ({ userId: u?.id ?? null, isAdmin: u ? await isAdmin(u.id) : false })));
+
+  return {
+    ...dbClient(who),
+    auth: {
+      async getUser() {
+        return { data: { user: await user() }, error: null };
       },
-    }
-  );
+      async signOut() {
+        cookieStore.delete(SESSION_COOKIE);
+        current = actor = null;
+        return { error: null };
+      },
+    },
+  };
 }
 
+/** Sin restricciones: usar solo después de comprobar permisos. */
 export function createAdminClient() {
-  return createSupabaseClient(
-    process.env.NEXT_PUBLIC_SUPABASE_URL!,
-    process.env.SUPABASE_SERVICE_ROLE_KEY!,
-    { auth: { autoRefreshToken: false, persistSession: false } }
-  );
+  return dbClient(() => null);
 }
